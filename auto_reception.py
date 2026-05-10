@@ -300,17 +300,48 @@ def smart_scrape_with_huid():
                 return null;
             }
             """
-            scraped_items = []
-            for _ in range(10): 
-                for page in browser.contexts[0].pages:
-                    for frame in [page] + page.frames:
-                        try:
-                            res = frame.evaluate(js_code)
-                            if res and len(res) > 0: scraped_items = res; break
-                        except Exception as e: pass
-                    if scraped_items: break
-                if scraped_items: break
-                time.sleep(0.5) 
+            all_scraped_items = []
+            target_frame = None
+            
+            # 1. Pehle us frame ko dhoondo jisme table hai
+            for page in browser.contexts[0].pages:
+                for frame in [page] + page.frames:
+                    try:
+                        res = frame.evaluate(js_code)
+                        if res and len(res) > 0: 
+                            target_frame = frame
+                            break
+                    except Exception: pass
+                if target_frame: break
+
+            # 2. Agar table mil gayi, toh 'Next' button dabane wala Loop chalao
+            if target_frame:
+                previous_data = [] # Data repeat hone se bachane ke liye
+                while True:
+                    # Current page ka data nikalo
+                    res = target_frame.evaluate(js_code)
+                    
+                    # Naya data apne main dibbe me dalo (Bina duplicate ke)
+                    if res and len(res) > 0 and res != previous_data:
+                        for item in res:
+                            if item not in all_scraped_items:
+                                all_scraped_items.append(item)
+                        previous_data = res
+                    
+                    # Next button check karo
+                    next_btn = target_frame.locator("a#tab_logic_next")
+                    if next_btn.count() > 0:
+                        btn_class = next_btn.get_attribute("class") or ""
+                        if "disabled" in btn_class:
+                            break # 🚨 Aakhiri page aa gaya, loop khatam!
+                        
+                        print(f"➡️ Page Load ho raha hai... (Abhi tak {len(all_scraped_items)} items mile)")
+                        next_btn.click()
+                        time.sleep(1.5) # Naya data aane ka wait (Zaroori hai)
+                    else:
+                        break # Agar Next button hai hi nahi toh ruk jao
+            
+            scraped_items = all_scraped_items 
             try: browser.disconnect()
             except: pass
             if not scraped_items: return {"status": "error", "msg": "⚠️ Data nahi mila!"}
